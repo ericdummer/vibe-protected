@@ -221,7 +221,7 @@ variable "wait_for_steady_state" {
 variable "ec2_instance_type" {
   description = "EC2 instance type for ECS on EC2."
   type        = string
-  default     = "t3.micro"
+  default     = "t3.small"
 }
 
 variable "ec2_market_type" {
@@ -387,9 +387,14 @@ variable "db_use_iam_auth" {
 }
 
 variable "db_secret_recovery_window_in_days" {
-  description = "Secrets Manager recovery window in days for the generated DB secret."
+  description = "Secrets Manager recovery window in days for the generated DB secrets. Set to 0 for immediate deletion (non-prod); valid non-zero range is 7–30."
   type        = number
   default     = 7
+
+  validation {
+    condition     = var.db_secret_recovery_window_in_days == 0 || (var.db_secret_recovery_window_in_days >= 7 && var.db_secret_recovery_window_in_days <= 30)
+    error_message = "db_secret_recovery_window_in_days must be 0 (no recovery window) or between 7 and 30 days."
+  }
 }
 
 variable "cloudwatch_log_retention_in_days" {

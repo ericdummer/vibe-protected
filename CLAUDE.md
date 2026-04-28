@@ -104,9 +104,10 @@ aws ecr get-login-password --region us-west-2 | \
 ```bash
 SHA=$(git rev-parse HEAD)
 ECR_URL=$(cd terraform && terraform output -raw ecr_repository_url)
-docker build -t "$ECR_URL:$SHA" .
-docker push "$ECR_URL:$SHA"
+docker buildx build --platform linux/amd64 -t "$ECR_URL:$SHA" --push .
 ```
+
+> **Always build with `--platform linux/amd64`** — ECS runs on x86_64 instances. Omitting the platform flag on Apple Silicon (ARM64) machines produces an ARM-only image that ECS cannot pull.
 
 **3. Force a new ECS deployment:**
 ```bash

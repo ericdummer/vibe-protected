@@ -2,6 +2,10 @@ data "aws_vpc" "selected" {
   id = var.vpc_id
 }
 
+data "aws_ec2_managed_prefix_list" "s3" {
+  name = "com.amazonaws.${var.aws_region}.s3"
+}
+
 resource "aws_security_group" "alb" {
   name        = "${local.name_prefix}-alb-sg"
   description = "Ingress to the public application load balancer."
@@ -56,6 +60,14 @@ resource "aws_security_group" "ecs_tasks" {
   }
 
   egress {
+    description     = "Allow ECS tasks to pull ECR image layers from S3."
+    from_port       = 443
+    to_port         = 443
+    protocol        = "tcp"
+    prefix_list_ids = [data.aws_ec2_managed_prefix_list.s3.id]
+  }
+
+  egress {
     description = "Allow ECS tasks to resolve DNS over UDP."
     from_port   = 53
     to_port     = 53
@@ -94,6 +106,14 @@ resource "aws_security_group" "ecs_instances" {
     to_port     = 443
     protocol    = "tcp"
     cidr_blocks = [data.aws_vpc.selected.cidr_block]
+  }
+
+  egress {
+    description     = "Allow ECS instances to pull ECR image layers from S3."
+    from_port       = 443
+    to_port         = 443
+    protocol        = "tcp"
+    prefix_list_ids = [data.aws_ec2_managed_prefix_list.s3.id]
   }
 
   egress {

@@ -518,7 +518,7 @@ container_image_tag     = "latest"
 
 ecs_launch_type      = "EC2"
 ec2_market_type      = "spot"
-ec2_instance_type    = "t3.micro"
+ec2_instance_type    = "t3.small"
 ec2_desired_capacity = 1
 ec2_min_size         = 1
 ec2_max_size         = 2
