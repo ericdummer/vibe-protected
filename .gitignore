@@ -213,6 +213,7 @@ docker-compose.override.yml
 .trivy/
 
 # Terraform
+*vpc-outputs.json
 terraform/backend.tf
 .terraform/
 *.tfstate
