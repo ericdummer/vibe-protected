@@ -214,12 +214,14 @@ docker-compose.override.yml
 
 # Terraform
 *vpc-outputs.json
-terraform/backend.tf
+*deploy-role-outputs.json
 .terraform/
 *.tfstate
 *.tfstate.*
 *.tfvars
 !*.tfvars.example
+# stage.tfvars is committed so the deploy workflow can use it without extra secrets injection.
+!terraform/stage.tfvars
 bootstrap-aws/*.tfvars*
 crash.log
 override.tf
