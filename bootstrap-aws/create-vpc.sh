@@ -633,7 +633,7 @@ terraform {
     bucket         = "${TFSTATE_BUCKET}"
     key            = "${TFSTATE_KEY}"
     region         = "${AWS_REGION}"
-    dynamodb_table = "${TFSTATE_TABLE}"
+    use_lockfile   = true
     encrypt        = true
   }
 }
