@@ -43,7 +43,7 @@ done
 
 echo ""
 echo "  Environment type:"
-echo "    1) SDLC      (dev / staging / prod / etc.)"
+echo "    1) SDLC      (dev / stage / prod / etc.)"
 echo "    2) Personal  (your username or first name)"
 echo ""
 ENV_TYPE=""
@@ -51,7 +51,7 @@ while true; do
   read -r -p "Enter choice [1/2]: " ENV_TYPE
   case "${ENV_TYPE}" in
     1)
-      echo "  Suggested names: dev, staging, prod, qa"
+      echo "  Suggested names: dev, stage, prod, qa"
       while true; do
         read -r -p "Environment name: " ENVIRONMENT
         validate_name "${ENVIRONMENT}" "environment name" && break

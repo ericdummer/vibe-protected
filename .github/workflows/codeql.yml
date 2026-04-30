@@ -17,7 +17,6 @@ jobs:
     permissions:
       actions: read
       contents: read
-      security-events: write
 
     strategy:
       fail-fast: false
@@ -40,3 +39,37 @@ jobs:
         uses: github/codeql-action/analyze@v4
         with:
           category: /language:${{ matrix.language }}
+          upload: never
+          output: codeql-results
+
+      - name: Print CodeQL findings
+        run: |
+          python3 - <<'EOF'
+          import json, sys
+
+          with open('codeql-results/${{ matrix.language }}.sarif') as f:
+              sarif = json.load(f)
+
+          findings = []
+          for run in sarif.get('runs', []):
+              for result in run.get('results', []):
+                  rule_id = result.get('ruleId', '')
+                  msg = result.get('message', {}).get('text', '')
+                  level = result.get('level', 'warning').upper()
+                  locs = result.get('locations', [])
+                  if locs:
+                      loc = locs[0].get('physicalLocation', {})
+                      path = loc.get('artifactLocation', {}).get('uri', '?')
+                      line = loc.get('region', {}).get('startLine', '?')
+                      findings.append(f'[{level}] {path}:{line} — {rule_id}: {msg}')
+                  else:
+                      findings.append(f'[{level}] {rule_id}: {msg}')
+
+          if findings:
+              print(f'\n{len(findings)} finding(s):\n')
+              for f in findings:
+                  print(f'  {f}')
+              sys.exit(1)
+          else:
+              print('No findings.')
+          EOF

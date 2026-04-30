@@ -70,12 +70,7 @@ jobs:
 
       - name: Terraform init
         working-directory: terraform
-        run: |
-          terraform init \
-            -backend-config="bucket=${{ secrets.TF_STATE_BUCKET }}" \
-            -backend-config="region=${{ env.AWS_REGION }}" \
-            -backend-config="dynamodb_table=${{ secrets.TF_STATE_DYNAMODB_TABLE }}" \
-            -backend-config="key=stage/terraform.tfstate"
+        run: terraform init -backend-config=backend-stage.hcl
 
       - name: Terraform apply
         working-directory: terraform

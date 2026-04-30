@@ -223,6 +223,10 @@ docker-compose.override.yml
 # stage.tfvars is committed so the deploy workflow can use it without extra secrets injection.
 !terraform/stage.tfvars
 bootstrap-aws/*.tfvars*
+# Backend configs: ignore all, whitelist SDLC environments.
+terraform/backend-*.hcl
+!terraform/backend-stage.hcl
+!terraform/backend-prod.hcl
 crash.log
 override.tf
 override.tf.json
