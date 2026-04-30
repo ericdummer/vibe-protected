@@ -39,6 +39,7 @@ jobs:
         with:
           context: .
           platforms: linux/amd64
+          provenance: false
           push: true
           tags: ${{ secrets.STAGE_ECR_REPOSITORY_URL }}:${{ github.sha }}
           build-args: BUILD_SHA=${{ github.sha }}

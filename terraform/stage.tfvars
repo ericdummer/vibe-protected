@@ -9,8 +9,7 @@ db_subnet_ids      = ["subnet-04cda0833332c6885", "subnet-0e834d0fc8af94c3f"]
 
 container_registry_type  = "ecr"
 ecr_force_delete         = true
-ecr_image_tag_mutability = "MUTABLE"
-container_image_tag      = "latest"
+ecr_image_tag_mutability = "IMMUTABLE"
 
 ecs_launch_type      = "EC2"
 ec2_market_type      = "spot"
