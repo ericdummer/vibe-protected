@@ -1,3 +1,4 @@
+import socket
 import sys
 
 from fastapi import APIRouter, Depends
@@ -24,4 +25,5 @@ async def info(settings: Settings = Depends(get_settings)):
         "version": settings.app_version,
         "environment": settings.environment,
         "python": sys.version.split()[0],
+        "hostname": socket.gethostname(),
     }
