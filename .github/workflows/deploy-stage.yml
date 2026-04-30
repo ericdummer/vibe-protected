@@ -51,8 +51,6 @@ jobs:
   deploy:
     needs: build-and-push
     runs-on: ubuntu-latest
-    env:
-      TF_VAR_container_image_tag: ${{ github.sha }}
 
     steps:
       - name: Checkout code
@@ -75,7 +73,7 @@ jobs:
 
       - name: Terraform apply
         working-directory: terraform
-        run: terraform apply -auto-approve -var-file=stage.tfvars
+        run: terraform apply -auto-approve -var-file=stage.tfvars -var "container_image_tag=${{ github.sha }}"
 
       - name: Force ECS service deployment
         working-directory: terraform
