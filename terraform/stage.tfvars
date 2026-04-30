@@ -41,3 +41,4 @@ allowed_ingress_cidrs            = ["0.0.0.0/0"]
 app_environment = {
   APP_NAME = "startup"
   DEBUG    = "true"
+}
