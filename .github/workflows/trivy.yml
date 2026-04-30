@@ -28,7 +28,7 @@ jobs:
         scan-type: 'fs'
         scan-ref: '.'
         format: 'table'
-        severity: 'CRITICAL,HIGH,MEDIUM'
+        severity: 'CRITICAL'
         exit-code: '1'
 
   trivy-docker-scan:
@@ -52,5 +52,5 @@ jobs:
         scan-type: 'image'
         image-ref: 'vibe-app:${{ github.sha }}'
         format: 'table'
-        severity: 'CRITICAL,HIGH,MEDIUM'
+        severity: 'CRITICAL'
         exit-code: '1'

@@ -79,7 +79,6 @@ OIDC_HOST="token.actions.githubusercontent.com"
 OIDC_URL="https://${OIDC_HOST}"
 OIDC_ARN="arn:aws:iam::${AWS_ACCOUNT}:oidc-provider/${OIDC_HOST}"
 TFSTATE_BUCKET="${PROJECT_NAME}-tfstate-${AWS_ACCOUNT}"
-TFSTATE_TABLE="${PROJECT_NAME}-tfstate-lock"
 
 # ---------------------------------------------------------------------------
 # Preview & confirmation
@@ -112,7 +111,7 @@ echo "    Secrets Manager — application and DB secrets"
 echo "    Route53 — DNS record management"
 echo "    ACM — certificate reads"
 echo "    Auto Scaling — ECS service scaling"
-echo "    S3 / DynamoDB — Terraform state (${TFSTATE_BUCKET})"
+echo "    S3 — Terraform state with native locking (${TFSTATE_BUCKET})"
 echo ""
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
@@ -226,7 +225,6 @@ INLINE_POLICY=$(jq -n \
   --arg region "${AWS_REGION}" \
   --arg project "${PROJECT_NAME}" \
   --arg bucket "${TFSTATE_BUCKET}" \
-  --arg table "${TFSTATE_TABLE}" \
   '{
     Version: "2012-10-17",
     Statement: [
@@ -238,12 +236,6 @@ INLINE_POLICY=$(jq -n \
           ("arn:aws:s3:::" + $bucket),
           ("arn:aws:s3:::" + $bucket + "/*")
         ]
-      },
-      {
-        Sid: "TerraformStateLock",
-        Effect: "Allow",
-        Action: ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:DeleteItem", "dynamodb:DescribeTable"],
-        Resource: ("arn:aws:dynamodb:" + $region + ":" + $account + ":table/" + $table)
       },
       {
         Sid: "IamManageProjectRoles",
@@ -277,6 +269,7 @@ INLINE_POLICY=$(jq -n \
           "ec2:DescribeVpcs", "ec2:DescribeSubnets",
           "ec2:DescribeRouteTables", "ec2:DescribeInternetGateways",
           "ec2:DescribeAvailabilityZones", "ec2:DescribePrefixLists",
+          "ec2:GetManagedPrefixListEntries",
           "ec2:DescribeNetworkInterfaces", "ec2:DescribeInstances",
           "ec2:DescribeInstanceTypes", "ec2:DescribeImages",
           "ec2:CreateTags", "ec2:DeleteTags", "ec2:DescribeTags"
@@ -300,6 +293,12 @@ INLINE_POLICY=$(jq -n \
           "acm:DescribeCertificate", "acm:ListCertificates",
           "acm:ListTagsForCertificate"
         ],
+        Resource: "*"
+      },
+      {
+        Sid: "AppAutoScalingTags",
+        Effect: "Allow",
+        Action: ["application-autoscaling:ListTagsForResource"],
         Resource: "*"
       }
     ]
