@@ -1,21 +1,27 @@
-from fastapi import APIRouter
+import sys
+
+from fastapi import APIRouter, Depends
+
+from app.core.config import Settings, get_settings
 
 router = APIRouter()
 
 
 @router.get("/health")
 async def health_check():
-    """
-    Health check endpoint.
-    Returns the status of the application.
-    """
     return {"status": "healthy", "message": "Application is running"}
 
 
 @router.get("/")
 async def root():
-    """
-    Root endpoint.
-    Returns a welcome message.
-    """
-    return {"message": "Welcome to Vibe Coded Protected API"}
+    return {"message": "Welcome"}
+
+
+@router.get("/info")
+async def info(settings: Settings = Depends(get_settings)):
+    return {
+        "app": settings.app_name,
+        "version": settings.app_version,
+        "environment": settings.environment,
+        "python": sys.version.split()[0],
+    }

@@ -2,7 +2,7 @@ resource "aws_ecr_repository" "app" {
   count = local.use_ecr ? 1 : 0
 
   name                 = local.ecr_repository_name
-  image_tag_mutability = "IMMUTABLE"
+  image_tag_mutability = var.ecr_image_tag_mutability
   force_delete         = var.ecr_force_delete
 
   image_scanning_configuration {

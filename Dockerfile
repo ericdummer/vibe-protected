@@ -43,6 +43,9 @@ COPY --from=builder /build/requirements.txt /app/requirements.txt
 RUN pip install --no-index --find-links=/wheels -r /app/requirements.txt && \
     rm -rf /wheels
 
+ARG BUILD_SHA=dev
+ENV APP_VERSION=$BUILD_SHA
+
 COPY app /app/app
 
 RUN useradd --create-home --uid 1000 --shell /bin/bash appuser && \

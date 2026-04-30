@@ -439,6 +439,77 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# ACM wildcard certificate (optional — shared across all non-prod environments)
+# ---------------------------------------------------------------------------
+CERT_ARN=""
+ENV_DOMAIN=""
+
+read -r -p "Root domain for TLS certificate (e.g. dummer.us), or press Enter to skip: " ROOT_DOMAIN
+if [[ -n "${ROOT_DOMAIN}" ]]; then
+  WILDCARD_DOMAIN="*.${ROOT_DOMAIN}"
+  ENV_DOMAIN="${ENVIRONMENT}.${ROOT_DOMAIN}"
+
+  log "Checking for existing ACM wildcard certificate for ${WILDCARD_DOMAIN}..."
+  CERT_ARN=$(aws acm list-certificates \
+    --region "${AWS_REGION}" \
+    --query "CertificateSummaryList[?DomainName=='${WILDCARD_DOMAIN}'].CertificateArn | [0]" \
+    --output text 2>/dev/null || true)
+
+  if [[ "${CERT_ARN}" == "None" || -z "${CERT_ARN}" ]]; then
+    log "Creating ACM wildcard certificate for ${WILDCARD_DOMAIN}..."
+    CERT_ARN=$(aws acm request-certificate \
+      --domain-name "${WILDCARD_DOMAIN}" \
+      --validation-method DNS \
+      --region "${AWS_REGION}" \
+      --tags Key=Project,Value="${PROJECT_NAME}" Key=ManagedBy,Value=bootstrap \
+      --query CertificateArn \
+      --output text)
+    log "Certificate ARN: ${CERT_ARN}"
+
+    log "Waiting for validation records to populate..."
+    VALIDATION_RECORD="null"
+    for i in $(seq 1 10); do
+      VALIDATION_RECORD=$(aws acm describe-certificate \
+        --certificate-arn "${CERT_ARN}" \
+        --region "${AWS_REGION}" \
+        --query 'Certificate.DomainValidationOptions[0].ResourceRecord' \
+        --output json 2>/dev/null || echo "null")
+      if [[ "${VALIDATION_RECORD}" != "null" && "${VALIDATION_RECORD}" != "{}" ]]; then
+        break
+      fi
+      sleep 3
+    done
+
+    VAL_NAME=$(echo "${VALIDATION_RECORD}" | jq -r '.Name // empty')
+    VAL_VALUE=$(echo "${VALIDATION_RECORD}" | jq -r '.Value // empty')
+
+    echo ""
+    echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    echo "  ACTION REQUIRED: Add this DNS record to Cloudflare"
+    echo "  (DNS-only / grey cloud — NOT proxied)"
+    echo ""
+    echo "  Type  : CNAME"
+    echo "  Name  : ${VAL_NAME}"
+    echo "  Value : ${VAL_VALUE}"
+    echo ""
+    echo "  The certificate will auto-validate once the record propagates (~5 min)."
+    echo "  You can run terraform apply before validation completes — HTTPS will"
+    echo "  start working once ACM issues the cert."
+    echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    echo ""
+  else
+    log "Found existing certificate: ${CERT_ARN}"
+  fi
+fi
+
+# Build cert block for tfvars (empty string if no domain was provided)
+CERT_BLOCK=""
+if [[ -n "${CERT_ARN}" ]]; then
+  CERT_BLOCK="acm_certificate_arn = \"${CERT_ARN}\"
+domain_name         = \"${ENV_DOMAIN}\""
+fi
+
+# ---------------------------------------------------------------------------
 # Write outputs
 # ---------------------------------------------------------------------------
 OUTPUT_FILE="${SCRIPT_DIR}/${ENVIRONMENT:+${ENVIRONMENT}-}vpc-outputs.json"
@@ -496,6 +567,8 @@ enable_waf                       = true
 cloudwatch_log_retention_in_days = 90
 allowed_ingress_cidrs            = ["0.0.0.0/0"]
 
+${CERT_BLOCK}
+
 app_environment = {
   APP_NAME = "${PROJECT_NAME}"
   DEBUG    = "false"
@@ -542,6 +615,8 @@ enable_container_insights        = false
 enable_waf                       = false
 cloudwatch_log_retention_in_days = 7
 allowed_ingress_cidrs            = ["0.0.0.0/0"]
+
+${CERT_BLOCK}
 
 app_environment = {
   APP_NAME = "${PROJECT_NAME}"

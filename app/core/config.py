@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "Vibe Coded Protected API"
+    app_version: str = "dev"
+    environment: str = "local"
     debug: bool = False
     host: str = "0.0.0.0"
     port: int = 8000

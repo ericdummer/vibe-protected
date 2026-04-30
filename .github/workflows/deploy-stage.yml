@@ -41,6 +41,7 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: ${{ secrets.STAGE_ECR_REPOSITORY_URL }}:${{ github.sha }}
+          build-args: BUILD_SHA=${{ github.sha }}
 
       - name: Output image URI
         id: set-uri

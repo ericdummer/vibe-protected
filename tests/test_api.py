@@ -15,14 +15,19 @@ def test_health_check(client):
 
 
 def test_root_endpoint(client):
-    """
-    Test the root endpoint returns welcome message.
-    """
     response = client.get("/")
     assert response.status_code == 200
+    assert response.json()["message"] == "Welcome"
+
+
+def test_info_endpoint(client):
+    response = client.get("/info")
+    assert response.status_code == 200
     data = response.json()
-    assert "message" in data
-    assert "Vibe Coded Protected API" in data["message"]
+    assert "app" in data
+    assert "version" in data
+    assert "environment" in data
+    assert "python" in data
 
 
 def test_docs_available(client):

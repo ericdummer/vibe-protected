@@ -167,7 +167,7 @@ resource "aws_ecs_task_definition" "app" {
           }
         ]
         environment = [
-          for key, value in merge(var.app_environment, { PORT = tostring(var.container_port), AWS_REGION = var.aws_region, DB_IAM_AUTH = tostring(var.db_use_iam_auth) }) : {
+          for key, value in merge(var.app_environment, { PORT = tostring(var.container_port), AWS_REGION = var.aws_region, DB_IAM_AUTH = tostring(var.db_use_iam_auth), ENVIRONMENT = var.environment }) : {
             name  = key
             value = value
           }

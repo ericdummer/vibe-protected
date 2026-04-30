@@ -119,6 +119,17 @@ variable "ecr_force_delete" {
   default     = false
 }
 
+variable "ecr_image_tag_mutability" {
+  description = "ECR image tag mutability. Use MUTABLE for dev/stage (enables overwriting latest); use IMMUTABLE for production."
+  type        = string
+  default     = "IMMUTABLE"
+
+  validation {
+    condition     = contains(["MUTABLE", "IMMUTABLE"], var.ecr_image_tag_mutability)
+    error_message = "ecr_image_tag_mutability must be MUTABLE or IMMUTABLE."
+  }
+}
+
 variable "ecs_launch_type" {
   description = "ECS launch type to use. EC2 is recommended for instance-profile-first deployments."
   type        = string
