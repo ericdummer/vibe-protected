@@ -74,6 +74,8 @@ jobs:
 
       - name: Terraform apply
         working-directory: terraform
+        env:
+          TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: terraform apply -auto-approve -var-file=stage.tfvars -var "container_image_tag=${{ github.sha }}"
 
       - name: Force ECS service deployment

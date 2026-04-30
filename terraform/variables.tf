@@ -444,3 +444,24 @@ variable "waf_rate_limit" {
   type        = number
   default     = 1000
 }
+
+variable "cloudflare_api_token" {
+  description = "Cloudflare API Token with DNS edit permissions for the target zone."
+  type        = string
+  sensitive   = true
+  default     = null
+  nullable    = true
+}
+
+variable "cloudflare_zone_id" {
+  description = "Cloudflare Zone ID for dummer.us. Found in Cloudflare dashboard domain Overview tab (right sidebar)."
+  type        = string
+  default     = null
+  nullable    = true
+}
+
+variable "cloudflare_proxied" {
+  description = "Enable Cloudflare proxy (orange cloud). false = DNS-only; ACM cert on the ALB handles TLS."
+  type        = bool
+  default     = false
+}

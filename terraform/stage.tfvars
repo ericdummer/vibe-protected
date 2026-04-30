@@ -41,6 +41,7 @@ allowed_ingress_cidrs            = ["0.0.0.0/0"]
 
 acm_certificate_arn = "arn:aws:acm:us-west-2:490004643609:certificate/6bb56df2-33b3-4c17-822a-48c2efb5c386"
 domain_name         = "stage.dummer.us"
+cloudflare_zone_id  = "6e34da5c5a5093f36de73cdc55b9ba1b"
 
 app_environment = {
   APP_NAME = "startup"
