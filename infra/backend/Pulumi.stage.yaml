@@ -1,0 +1,33 @@
+config:
+  aws:region: us-west-2
+  backend:projectName: startup
+  backend:environment: stage
+  # Service sizing
+  backend:ecsServiceDesiredCount: "1"
+  backend:ecsServiceMinCapacity: "1"
+  backend:ecsServiceMaxCapacity: "3"
+  # ECR
+  backend:ecrForceDelete: "true"
+  # App environment
+  backend:appEnvironment:
+    APP_NAME: Demo Startup API
+    DEBUG: "false"
+    PYTHONUNBUFFERED: "1"
+    EVENT_BUS_NAME: startup-stage-events
+    EMIT_EVENTS_ENABLED: "true"
+  # Seeding
+  backend:allowSeeding: "true"
+  # Database auth — matches foundation useContainerDb setting
+  # Container DB uses password auth (database_url from Secrets Manager); IAM auth is prod-only
+  backend:dbUseIamAuth: "false"
+  backend:appDbUsername: demoapp_app
+  backend:migrateDbUsername: demoapp_migrate
+  # ACM cert for api.dummer.us
+  backend:acmCertificateArn: arn:aws:acm:us-west-2:490004643609:certificate/284cc5c9-ff4a-41c3-b46a-3b98549420ab
+  # Domain
+  backend:domainName: api.dummer.us
+  # Launch type (must match foundation)
+  backend:ecsLaunchType: EC2
+  # Instant task deregistration — no session draining needed on ephemeral stage
+  backend:deregistrationDelay: "0"
+encryptionsalt: v1:Iv9jI5527ak=:v1:CnyHXVBBmSYMYvmJ:Tm9EyGladkeCoYoI8sRLii/M4qs7NA==

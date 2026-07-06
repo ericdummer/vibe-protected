@@ -1,0 +1,46 @@
+encryptionsalt: v1:2tsg1+7BGGk=:v1:EktcDzCp8DgKn3N7:h6FM5RUKhMPDnHbT2D/F5P14IJ1bag==
+config:
+  aws:region: us-west-2
+  foundation:projectName: startup
+  foundation:environment: stage
+  # API domain — used for ALB DNS record and backend listener rule
+  foundation:domainName: api.dummer.us
+  # ECS cluster config (EC2 launch type)
+  foundation:ecsLaunchType: EC2
+  foundation:ec2MarketType: spot
+  foundation:ec2InstanceType: t3.small
+  foundation:ec2DesiredCapacity: "1"
+  foundation:ec2MinSize: "1"
+  foundation:ec2MaxSize: "2"
+  foundation:enableContainerInsights: "false"
+  # Database — container Postgres on ECS for stage (not prod architecture)
+  foundation:useContainerDb: "true"
+  # NAT — fck-nat t4g.nano replaces interface VPC endpoints on stage (cost reduction)
+  foundation:useNat: "true"
+  foundation:dbUseIamAuth: "false"
+  foundation:dbPubliclyAccessible: "false"
+  foundation:dbServerlessMinCapacity: "0.5"
+  foundation:dbServerlessMaxCapacity: "4"
+  foundation:dbBackupRetentionPeriod: "1"
+  foundation:dbDeletionProtection: "false"
+  foundation:dbSkipFinalSnapshot: "true"
+  foundation:dbPerformanceInsightsEnabled: "false"
+  foundation:dbSecretRecoveryWindowInDays: "0"
+  # Cognito
+  foundation:cognitoSecretRecoveryWindowInDays: "0"
+  # Cognito custom email sender (Lambda + Mailpit)
+  foundation:emailProvider: mailpit
+  foundation:smtpHost: mail.stage.dummer.us
+  foundation:smtpPort: "1025"
+  foundation:emailFromAddress: outreach@dummer.us
+  # ALB / WAF
+  foundation:enableWaf: "false"
+  foundation:albIdleTimeoutSeconds: "300"
+  # Redshift (disabled for stage)
+  foundation:enableRedshift: "false"
+  # ACM certificates (pre-created by bootstrap)
+  foundation:acmCertificateArn: arn:aws:acm:us-west-2:490004643609:certificate/284cc5c9-ff4a-41c3-b46a-3b98549420ab
+  foundation:appAcmCertificateArn: arn:aws:acm:us-west-2:490004643609:certificate/d49f27e9-821a-493c-bf14-c93335ae28a8
+  foundation:wwwAcmCertificateArn: arn:aws:acm:us-west-2:490004643609:certificate/cb1647b4-bb26-44ed-be41-a6e15602defc
+  # Auth secret for app frontend (Secrets Manager)
+  foundation:authSecretArn: arn:aws:secretsmanager:us-west-2:490004643609:secret:startup-stage/app/auth-secret-SELOlI

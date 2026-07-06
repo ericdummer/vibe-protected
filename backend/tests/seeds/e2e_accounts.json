@@ -1,0 +1,7 @@
+[
+  { "persona": "pm",       "email": "e2e-pm@dev.test",       "firstName": "E2E", "lastName": "PM",       "company": "E2E Corp" },
+  { "persona": "resident", "email": "e2e-resident@dev.test", "firstName": "E2E", "lastName": "Resident", "company": "E2E Corp" },
+  { "persona": "owner",    "email": "e2e-owner@dev.test",    "firstName": "E2E", "lastName": "Owner",    "company": "E2E Corp" },
+  { "persona": "vendor",   "email": "e2e-vendor@dev.test",   "firstName": "E2E", "lastName": "Vendor",   "company": "E2E Corp" },
+  { "persona": "internal", "email": "e2e-internal@dev.test", "firstName": "E2E", "lastName": "Internal", "company": "E2E Corp" }
+]

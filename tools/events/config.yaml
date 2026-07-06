@@ -1,0 +1,5 @@
+stacks:
+  stage:
+    region: us-west-2
+    aws_profile: default
+    name_prefix: startup-stage

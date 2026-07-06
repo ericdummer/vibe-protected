@@ -1,0 +1,9 @@
+FROM node:24-alpine
+RUN corepack enable
+WORKDIR /app
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc ./
+COPY apps/wireframes/package.json ./apps/wireframes/package.json
+COPY packages/ui/package.json ./packages/ui/package.json
+RUN pnpm install --no-frozen-lockfile
+EXPOSE 3002
+CMD ["pnpm", "--filter", "@frontend/wireframes", "run", "dev"]

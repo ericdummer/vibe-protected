@@ -1,0 +1,40 @@
+@import url('https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap');
+@import "tailwindcss";
+
+:root {
+  --background: #ffffff;
+  --foreground: #171717;
+
+  --font-geist-sans: 'Geist', system-ui, sans-serif;
+  --font-geist-mono: 'Geist Mono', monospace;
+
+  /* Brand tokens — defaults match bestrenter light theme.
+     ThemeContext overrides these at runtime when a theme is selected. */
+  --color-primary:    #2563eb;
+  --color-primary-fg: #ffffff;
+  --color-secondary:  #0d9488;
+  --color-secondary-fg: #ffffff;
+  --color-accent:     #f59e0b;
+  --color-background: #ffffff;
+  --color-surface:    #f8fafc;
+  --color-border:     #e2e8f0;
+  --color-text-base:  #171717;
+  --color-text-muted: #64748b;
+  --color-danger:     #dc2626;
+  --color-success:    #16a34a;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--color-background);
+  color: var(--color-text-base);
+  font-family: var(--font-sans, var(--font-geist-sans)), Arial, sans-serif;
+  transition: background 0.2s, color 0.2s;
+}

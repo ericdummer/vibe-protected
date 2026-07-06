@@ -1,0 +1,7 @@
+config:
+  aws:region: us-west-2
+  www:projectName: startup
+  www:environment: stage
+  www:domainName: pm-demo.dummer.us
+  www:appUrl: https://app.dummer.us
+encryptionsalt: v1:SECKX7ySbpY=:v1:2TSggB5iiwZuHqi4:COJTsw/tZE8ryG70J3batLisAwpfvQ==

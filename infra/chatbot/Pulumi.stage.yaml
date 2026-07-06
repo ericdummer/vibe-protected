@@ -1,0 +1,23 @@
+config:
+  aws:region: us-west-2
+  chatbot:projectName: startup
+  chatbot:environment: stage
+  # Service sizing (FARGATE)
+  chatbot:containerPort: "8080"
+  chatbot:taskCpu: "512"
+  chatbot:taskMemory: "1024"
+  # ECR
+  chatbot:ecrRepositoryName: startup-chatbot
+  chatbot:ecrForceDelete: "true"
+  # Domain
+  chatbot:domainName: chat.dummer.us
+  chatbot:cloudflareProxied: "false"
+  # Observability
+  chatbot:cloudwatchLogRetentionInDays: "30"
+  # Set before deploy (after bootstrap):
+  # chatbot:certArn: arn:aws:acm:us-west-2:<account>:certificate/<id>
+  #   → from deploy-role-outputs.json chat_cert_arn
+  # chatbot:bedrockKbId: <kb-id>
+  #   → from AWS console after provisioning KB + OpenSearch Serverless collection
+  # chatbot:chatTokenSigningKeySecretArn: arn:aws:secretsmanager:us-west-2:<account>:secret:startup-stage/chatbot/chat-token-signing-key-<suffix>
+  #   → from AWS console after bootstrap creates the secret

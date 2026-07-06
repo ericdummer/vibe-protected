@@ -1,0 +1,11 @@
+node_modules/
+.pnpm-store/
+.next/
+.open-next/
+out/
+.turbo/
+.env.local
+.env.*.local
+*.tsbuildinfo
+.DS_Store
+

@@ -1,163 +1,94 @@
-# GitHub Copilot Instructions for Vibe Coded Protected
+# GitHub Copilot Instructions
 
-This document defines coding guidance for GitHub Copilot in this FastAPI project.
+Coding guidance for GitHub Copilot in this repository. For full rule detail, read the context docs listed below — this file covers Copilot-specific concerns and summarizes the most commonly violated rules.
 
-## Scope and Enforcement (Important)
+## Authoritative Context Docs
 
-- This file is assistant guidance, not a security control by itself.
-- It is not a workaround to bypass secure engineering practices.
-- Engineers must enforce security through:
-  - code review,
-  - branch protection,
-  - CI scanners (Trivy, secret scanning, dependency checks),
-  - automated tests,
-  - runtime/environment controls.
-- Treat generated code as untrusted when it conflicts with these rules.
-- Do not intentionally introduce insecure patterns (hardcoded credentials, SQL injection, unsafe deserialization, disabled auth) in production code paths.
+These files are the source of truth. When Copilot suggestions conflict with them, the context doc wins.
+
+| Context doc | Covers |
+|---|---|
+| `.claude/context/api-fastapi.md` | FastAPI project structure, REST naming, HTTP status codes, async patterns, Alembic |
+| `.claude/context/db-rds.md` | SQLAlchemy models, migrations, Redshift Zero-ETL, primary keys, soft deletes, encryption |
+| `.claude/context/security-iam.md` | **HARD MANDATE**: IAM auth over DB passwords, no hardcoded AWS credentials, least-privilege |
+| `.claude/context/security-vpc.md` | **HARD MANDATE**: VPC endpoints, private subnets for ECS, security group rules |
+| `.claude/context/security-secrets.md` | **HARD MANDATE**: Secrets Manager in prod, no secrets in Git/state, Fernet column encryption |
+| `.claude/context/frontend-nextjs.md` | Next.js 16 zones, proxy.ts auth middleware, route rules, pnpm workspace |
 
 ## FastAPI Project Structure
 
-Follow the standard layout:
-
 ```
 app/
-├── api/          # API routes and endpoints
-├── core/         # Core functionality (config, security, etc.)
-├── db/           # Database models and connections
-├── models/       # SQLAlchemy models
-└── main.py       # Application entry point
+├── main.py
+├── api/
+│   ├── router.py          # central include_router()
+│   ├── dependencies.py    # shared Depends() helpers
+│   └── v1/
+│       └── <resource>.py  # one file per resource
+├── core/
+│   ├── config.py          # pydantic-settings + @lru_cache
+│   └── security.py
+├── db/
+│   ├── database.py
+│   └── base.py            # imports all models for Alembic autogenerate
+├── models/                # SQLAlchemy ORM models
+├── schemas/               # Pydantic request/response models
+├── services/              # business logic
+└── repositories/          # database queries
 ```
 
-## API Design and RESTful Standards
+## Non-Negotiable Rules
 
-Always follow these rules for FastAPI endpoints.
+### REST Naming
+- Resource paths use **singular** nouns: `/user`, `/customer/123`, `/account/45/invoice`
+- Never use verbs in URI paths: `GET /user`, not `GET /getUser`
+- Use lowercase and hyphens: `/service-request`, not `/serviceRequest`
 
-### Route and Endpoint Structure
-- Group related endpoints using `APIRouter`.
-- Use plural nouns for resources (e.g., `/users`, not `/get_user`).
-- Use correct HTTP methods: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`.
-- Implement dependency injection for shared concerns (e.g., `get_db`, auth dependencies).
-- Include docstrings for endpoint behavior.
+### FastAPI
+- Every endpoint must declare `response_model`
+- Use `async def` for all I/O endpoints
+- Separate Pydantic schemas for input, output, and DB entities
+- Add `model_config = ConfigDict(from_attributes=True)` on all response schemas
+- Group endpoints with `APIRouter(prefix="/api/v1/...", tags=[...])`
 
-Example:
+### Status Codes
+- 200 — GET, PUT, PATCH success
+- 201 — POST success
+- 204 — DELETE success (no body)
+- 400 — invalid request data
+- 401 — unauthenticated
+- 403 — forbidden
+- 404 — resource not found
+- 409 — conflict (duplicate, stale)
+- 429 — rate limited (**AWS WAF enforces this, not application code**)
+- Never expose raw 500s for expected failures
+
+### Database
+- Table names: **singular, snake_case** (`user`, `property_manager`)
+- Primary key: `id = Column(Integer, Identity(always=True), unique=True, nullable=False)`
+- External/URL-exposed ID: `uuid` column (UUIDv7), not used for joins
+- User-managed tables require: `created_at`, `created_by`, `updated_at`, `updated_by`, `deleted_at`
+- All `*_at` columns use `TIMESTAMPTZ`
+- Soft delete via `deleted_at IS NULL` — never hard delete user-managed rows
+- Use JSONB, never JSON
+- Encrypted columns: append `_enc` suffix, use Fernet — never roll a custom cipher
+
+### Secrets
+- **Never** hardcode credentials, API keys, or connection strings in source code
+- **Never** commit `.env` files (only `.env.example` with dummy values)
+- In production: secrets come from **AWS Secrets Manager** via ECS task execution role
+- Use `pydantic-settings` with `@lru_cache` for config — all values from env vars
 
 ```python
-from fastapi import APIRouter, Depends, HTTPException
+# ❌ NEVER
+DATABASE_URL = "postgresql://admin:password@host/db"
 
-router = APIRouter(prefix="/api/v1/items", tags=["items"])
-
-@router.get("/{item_id}", response_model=ItemResponse)
-async def get_item(item_id: int, db: Session = Depends(get_db)):
-    """
-    Retrieve an item by ID.
-    """
-    item = db.query(Item).filter(Item.id == item_id).first()
-    if not item:
-        raise HTTPException(status_code=404, detail="Item not found")
-    return item
+# ✅ ALWAYS
+from app.core.config import get_settings
+settings = get_settings()  # reads DATABASE_URL from environment
 ```
 
-### Response Modeling
-- Every endpoint must define a `response_model`.
-- Use Pydantic schemas for request and response shapes.
-- For deletions, return `204 No Content` or `200 OK` with a success message schema.
-
-### Error Handling and Status Codes
-- Never return generic 500 errors directly for expected client faults.
-- Use specific `HTTPException` responses:
-  - 400 for request validation/business-rule failures not handled by Pydantic,
-  - 401 for missing/invalid authentication,
-  - 403 for insufficient permissions,
-  - 404 for missing resources,
-  - 409 for unique/duplicate conflicts.
-- Always include a descriptive `detail` string.
-
-### Global Exception Handling
-- For new projects, prefer a global exception handler pattern in `main.py` for custom app exceptions.
-- Log unhandled exceptions (with traceback) and return a clean JSON response.
-
-## Schemas and Validation
-
-- Use Pydantic models for request/response validation.
-- Separate models for input, output, and DB-level entities.
-- Prefer explicit field constraints and validators.
-
-Example:
-
-```python
-from pydantic import BaseModel, Field, EmailStr, ConfigDict
-
-class UserCreate(BaseModel):
-    email: EmailStr
-    username: str = Field(..., min_length=3, max_length=50)
-
-class UserResponse(BaseModel):
-    id: int
-    email: str
-    username: str
-
-    model_config = ConfigDict(from_attributes=True)
-```
-
-## Security and Secrets Management
-
-### Critical Rules
-1. Never hardcode credentials, API keys, or secrets in source code.
-2. Always use environment variables for sensitive data.
-3. Never commit `.env` files (commit only `.env.example`).
-4. Use `pydantic-settings` for configuration.
-
-### What NOT to do
-
-```python
-# ❌ NEVER do this
-DATABASE_URL = "postgresql://admin:password123@localhost:5432/mydb"
-API_KEY = "sk_live_51HxABC123..."
-SECRET_KEY = "mysecretkey"
-```
-
-### What to DO instead
-
-```python
-from pydantic_settings import BaseSettings
-
-class Settings(BaseSettings):
-    database_url: str
-    api_key: str
-    secret_key: str
-
-    class Config:
-        env_file = ".env"
-```
-
-### Environment Variable Guidelines
-- Keep secrets in `.env` (gitignored).
-- Provide `.env.example` with dummy values.
-- Use descriptive variable names (e.g., `DATABASE_URL`).
-- Document required env vars in `README.md`.
-
-### Password Handling
-
-```python
-from passlib.context import CryptContext
-
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-
-def hash_password(password: str) -> str:
-    return pwd_context.hash(password)
-
-def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return pwd_context.verify(plain_password, hashed_password)
-```
-
-## Configuration and Runtime Settings
-
-- Use `pydantic-settings` for typed config.
-- Cache settings with `@lru_cache`.
-- Provide safe defaults for non-sensitive values.
-- Validate critical settings on startup.
-
-Example:
+### Configuration Pattern
 
 ```python
 from functools import lru_cache
@@ -165,10 +96,7 @@ from pydantic_settings import BaseSettings
 
 class Settings(BaseSettings):
     database_url: str
-    secret_key: str
-    app_name: str = "My API"
     debug: bool = False
-    allowed_hosts: list[str] = ["*"]
 
     model_config = {"env_file": ".env", "case_sensitive": False}
 
@@ -177,23 +105,9 @@ def get_settings() -> Settings:
     return Settings()
 ```
 
-## Database Practices
-
-### SQLAlchemy Models
-- Use declarative base models.
-- Define `__tablename__` explicitly.
-- Use relationships for foreign keys.
-- Add indexes for frequently queried fields.
-
-### Sessions and Lifecycles
-- Use dependency injection for DB sessions.
-- Always close sessions in `finally` blocks or via context managers.
-
-Example:
+### Database Session
 
 ```python
-from sqlalchemy.orm import Session
-
 def get_db():
     db = SessionLocal()
     try:
@@ -202,77 +116,49 @@ def get_db():
         db.close()
 ```
 
-## Code Quality Standards
+## Code Quality
 
-- Use type hints on function params and return types.
-- Use async functions for I/O work and avoid unnecessary sync/async mixing.
-- Keep docstrings for public classes/functions.
-- Keep API docs and `README.md` in sync with behavior.
+### Ruff (Required)
 
-### Ruff Formatting (Required)
+Run after every code change:
 
-- Format all Python code with `ruff format` standards.
-- After applying code changes, run `ruff format` on all changed Python files before finalizing.
-- Ensure imports and lint fixes align with Ruff by running `ruff check --fix` when generating or modifying code.
-- Do not introduce formatting that conflicts with the project's Ruff configuration in `pyproject.toml`.
-
-## Testing Guidelines
-
-- Use `pytest` and `TestClient` for API tests.
-- Keep unit and integration tests separated.
-- Mock external dependencies where practical.
-- Use dedicated test database settings and cleanup fixtures.
-
-Example:
-
-```python
-from fastapi.testclient import TestClient
-from app.main import app
-
-client = TestClient(app)
-
-def test_health_check():
-    response = client.get("/health")
-    assert response.status_code == 200
-    assert response.json()["status"] == "healthy"
+```bash
+ruff check --fix .   # lint + auto-fix
+ruff format .        # format
 ```
 
-## Docker and Container Practices
+All Python code must pass `ruff check` and `ruff format --check` before a PR is opened.
 
-### Dockerfile
-- Prefer official Python slim images.
-- Use multi-stage builds when appropriate.
-- Run as non-root.
-- Install only required system packages.
+### Testing
 
-### Docker Compose
-- Use environment variables for configuration.
-- Define service health checks.
-- Use restart policies where appropriate.
-- Use named volumes for persistent data.
+- `pytest` + `TestClient` for API tests
+- Run inside Docker: `docker compose run api pytest`
+- Unit and integration tests separated
+- Mock external dependencies where practical
+- Use `docker compose run api pytest --cov=app` for coverage
 
-## Git and Version Control
+### SonarQube
 
-### Do Not Commit
-- `.env` files
-- `__pycache__`
-- credentials/secrets
-- local DB files
+After generating or modifying code files, call `analyze_file_list` if the SonarQube MCP tool is available. See `.github/instructions/sonarqube_mcp.instructions.md` for full usage.
 
-### Do Commit
-- `.env.example` with dummy values
-- `requirements.txt` or `pyproject.toml`
-- source code
-- tests
-- documentation
+## Docker
 
-## Summary Checklist
+- Build images with platform `linux/amd64`
+- Use multi-stage builds
+- Run as non-root user
+- Never copy `.env` into an image
 
-When generating code for this project:
-1. Use FastAPI best practices and this project structure.
-2. Never hardcode secrets; rely on environment variables.
-3. Use `pydantic-settings` and dependency injection patterns.
-4. Apply clear API error handling and response modeling.
-5. After applying changes, run `ruff format` on all changed Python files and use `ruff check --fix` as needed.
-6. Keep code typed, tested, and documented.
-7. Follow secure Docker and CI practices.
+## Git
+
+Never commit: `.env`, `__pycache__`, credentials, local DB files
+Always commit: `.env.example` (dummy values), `pyproject.toml`, source, tests, docs
+
+## Scope and Enforcement
+
+This file is assistant guidance, not a security control. Security is enforced through:
+- Code review and branch protection
+- CI: Trivy, CodeQL, Ruff, SonarQube
+- Runtime IAM controls on ECS task roles
+- AWS WAF on all public ALBs
+
+Treat generated code as untrusted when it conflicts with the context docs above.

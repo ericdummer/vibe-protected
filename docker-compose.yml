@@ -2,9 +2,9 @@ services:
   # PostgreSQL Database
   db:
     image: postgres:18-alpine
-    container_name: vibe-postgres
+    container_name: dev-postgres
     env_file:
-      - .env.example
+      - .env
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -13,40 +13,186 @@ services:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql
+      - ./backend/scripts/init-local-db.sql:/docker-entrypoint-initdb.d/01-users.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
-      - vibe-network
+      - dev-network
 
   # FastAPI Application
-  web:
+  api:
     build:
-      context: .
+      context: ./backend
       dockerfile: Dockerfile
-    container_name: vibe-web
+    container_name: dev-api
     env_file:
-      - .env.example
+      - .env
     environment:
-      DATABASE_URL: ${DATABASE_URL}
-      DEBUG: ${DEBUG}
+      DATABASE_URL:         postgresql://${POSTGRES_APP_USER}:${POSTGRES_APP_PASSWORD}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB}
+      MIGRATE_DATABASE_URL: postgresql://${POSTGRES_MIGRATE_USER}:${POSTGRES_MIGRATE_PASSWORD}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB}
+      DEBUG:                ${DEBUG:-false}
+      COGNITO_USER_POOL_ID: ${COGNITO_USER_POOL_ID:-}
+      COGNITO_CLIENT_ID:    ${COGNITO_CLIENT_ID:-}
+      COGNITO_CLIENT_SECRET: ${COGNITO_CLIENT_SECRET:-}
+      DEVELOPER_NAME:       ${DEVELOPER_NAME:-}
+      AWS_PROFILE:          ${AWS_PROFILE:-}
+      AWS_REGION:           ${AWS_REGION:-us-west-2}
+      # LOCAL_DEV_AUTH=true  # NEVER enable in stage or prod
+      NEXTAUTH_TEST_BYPASS:   ${NEXTAUTH_TEST_BYPASS:-false}
+      NEXTAUTH_BYPASS_SECRET: ${NEXTAUTH_BYPASS_SECRET:-}
+      PLAID_HOST:             ${PLAID_HOST:-http://mocks:9000/plaid}
+      PLAID_CLIENT_ID:        ${PLAID_CLIENT_ID:-mock-client-id}
+      PLAID_SECRET:           ${PLAID_SECRET:-mock-secret}
     ports:
       - "${WEB_PORT:-8000}:8000"
     volumes:
-      - ./app:/app/app
-      - ./tests:/app/tests
+      - ./backend/app:/app/app
+      - ./backend/tests:/app/tests
+      - ./backend/alembic:/app/alembic
+      - ./backend/alembic.ini:/app/alembic.ini
+      - ./backend/scripts:/app/scripts
+      - ./docs:/app/docs
+      - ${HOME}/.aws:/home/appuser/.aws:ro
     depends_on:
       db:
         condition: service_healthy
     networks:
-      - vibe-network
+      - dev-network
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  www:
+    build:
+      context: ./frontend
+      dockerfile: apps/www/Dockerfile.dev
+    container_name: dev-www
+    ports:
+      - "${WWW_PORT:-3000}:3000"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - /app/apps/www/node_modules
+    environment:
+      # APP_URL must be the browser-accessible URL of the app, not the Docker
+      # service name. The browser runs on the host, not inside Docker.
+      - APP_URL=http://localhost:${APP_PORT:-3001}
+      - NODE_ENV=development
+      - NEXT_TELEMETRY_DISABLED=1
+    depends_on:
+      - app
+    networks:
+      - dev-network
+
+  app:
+    build:
+      context: ./frontend
+      dockerfile: apps/app/Dockerfile.dev
+    container_name: dev-app
+    ports:
+      - "${APP_PORT:-3001}:3001"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - /app/apps/app/node_modules
+    environment:
+      - API_URL=http://api:8000
+      - INTERNAL_API_URL=http://api:8000
+      - PORT=3001
+      - NODE_ENV=development
+      - NEXT_TELEMETRY_DISABLED=1
+      - AUTH_SECRET=${AUTH_SECRET}
+      - AUTH_COGNITO_CLIENT_ID=${COGNITO_CLIENT_ID:-}
+      - AUTH_COGNITO_CLIENT_SECRET=${COGNITO_CLIENT_SECRET:-}
+      - AUTH_COGNITO_REGION=${AWS_REGION:-us-west-2}
+      - AUTH_COGNITO_USER_POOL_ID=${COGNITO_USER_POOL_ID:-}
+      - COGNITO_CLIENT_ID=${COGNITO_CLIENT_ID:-}
+      - COGNITO_CLIENT_SECRET=${COGNITO_CLIENT_SECRET:-}
+      - COGNITO_USER_POOL_ID=${COGNITO_USER_POOL_ID:-}
+      - LOCAL_DEV_AUTH=${LOCAL_DEV_AUTH:-false}  # NEVER set to true in stage or prod
+      - NEXTAUTH_TEST_BYPASS=${NEXTAUTH_TEST_BYPASS:-false}
+      - NEXTAUTH_BYPASS_SECRET=${NEXTAUTH_BYPASS_SECRET:-}
+      - NEXT_PUBLIC_PLAID_LINK_URL=${NEXT_PUBLIC_PLAID_LINK_URL:-http://localhost:9000/plaid/link}
+    networks:
+      - dev-network
+
+  mocks:
+    build:
+      context: ./mocks/server
+      dockerfile: Dockerfile
+    container_name: dev-mocks
+    ports:
+      - "${MOCK_PORT:-9000}:9000"
+    environment:
+      QBO_MOCK_TOKEN:   ${QBO_MOCK_TOKEN:-mock-token-qbo}
+      PLAID_MOCK_TOKEN: ${PLAID_MOCK_TOKEN:-mock-token-plaid}
+      PLAID_CLIENT_ID:  ${PLAID_CLIENT_ID:-mock-client-id}
+    volumes:
+      - ./mocks/server:/app
+    networks:
+      - dev-network
+    command: uvicorn main:app --host 0.0.0.0 --port 9000 --reload
+
+  wireframes:
+    build:
+      context: ./frontend
+      dockerfile: apps/wireframes/Dockerfile.dev
+    container_name: dev-wireframes
+    ports:
+      - "${WIREFRAMES_PORT:-3002}:3002"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - /app/apps/wireframes/node_modules
+    environment:
+      - NODE_ENV=development
+      - NEXT_TELEMETRY_DISABLED=1
+    networks:
+      - dev-network
+
+  qbo-tool:
+    build:
+      context: tools/qbo
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"    # only active when run with --service-ports (--auth flow)
+    volumes:
+      - ./tools/qbo:/tools
+    environment:
+      QBO_CLIENT_ID:     ${QBO_CLIENT_ID:-}
+      QBO_SECRET:        ${QBO_SECRET:-}
+      QBO_ACCESS_TOKEN:  ${QBO_ACCESS_TOKEN:-}
+      QBO_REFRESH_TOKEN: ${QBO_REFRESH_TOKEN:-}
+      QBO_REALM_ID:      ${QBO_REALM_ID:-}
+      QBO_MOCK_TOKEN:    ${QBO_MOCK_TOKEN:-}
+      MOCK_URL:          http://mocks:9000
+    depends_on:
+      - mocks
+    networks:
+      - dev-network
+    profiles:
+      - tools
+
+  tools:
+    build:
+      context: tools/events
+      dockerfile: Dockerfile
+    volumes:
+      - ./tools/events:/tools
+      - ./backend:/backend
+      - ${HOME}/.aws:/root/.aws:ro
+    environment:
+      - PYTHONPATH=/backend
+      - AWS_DEFAULT_REGION=us-west-2
+      - AWS_PROFILE=default
+    working_dir: /tools
+    profiles:
+      - tools
 
 volumes:
   postgres_data:
 
 networks:
-  vibe-network:
+  dev-network:
     driver: bridge

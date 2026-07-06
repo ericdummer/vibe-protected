@@ -1,0 +1,7 @@
+config:
+  aws:region: us-west-2
+  foundation:projectName: demo-startup
+  foundation:environment: dev
+  foundation:cognitoOnly: "true"
+  foundation:cognitoSecretRecoveryWindowInDays: "0"
+encryptionsalt: v1:Vr7DAC9Eq44=:v1:l/tesqmbncB1rcWh:9R0vtosnzXH+0r138iIEoO4s9STUYg==

@@ -1,0 +1,88 @@
+name: Deploy foundation to Stage
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "infra/foundation/**"
+      - "infra/components/**"
+      - ".github/workflows/deploy-foundation-stage.yml"
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+
+      - name: Install Pulumi CLI
+        uses: pulumi/actions@v7
+
+      - name: Install Pulumi dependencies
+        working-directory: infra/foundation
+        run: npm ci --prefix ..
+
+      - name: Install Lambda layer dependencies
+        working-directory: infra/foundation/lambda-layer
+        run: pip3 install -r requirements.txt -t python/ --quiet
+
+      - name: Pulumi up
+        working-directory: infra/foundation
+        env:
+          PULUMI_BACKEND_URL:       ${{ secrets.PULUMI_BACKEND_URL }}
+          PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
+          CLOUDFLARE_API_TOKEN:     ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID:       ${{ vars.CLOUDFLARE_ZONE_ID }}
+        run: |
+          pulumi stack init stage --secrets-provider=passphrase || true
+          AWS_REGION=us-west-2 pulumi up --yes --stack stage
+
+      - name: Seed Cognito users (stage only)
+        env:
+          PULUMI_BACKEND_URL:       ${{ secrets.PULUMI_BACKEND_URL }}
+          PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
+          DEV_SEED_PASSWORD:        ${{ secrets.DEV_SEED_PASSWORD }}
+        working-directory: infra/foundation
+        run: |
+          COGNITO_USER_POOL_ID=$(AWS_REGION=us-west-2 pulumi stack output cognitoUserPoolId --stack stage)
+          echo "Cognito pool: $COGNITO_USER_POOL_ID"
+          COGNITO_USER_POOL_ID="$COGNITO_USER_POOL_ID" \
+          DEVELOPER_NAME="demo" \
+          DEV_SEED_PASSWORD="$DEV_SEED_PASSWORD" \
+          AWS_REGION="us-west-2" \
+            bash ../../backend/scripts/seed-dev-users.sh
+
+      - name: Publish rollout summary
+        if: always()
+        working-directory: infra/foundation
+        env:
+          PULUMI_BACKEND_URL:       ${{ secrets.PULUMI_BACKEND_URL }}
+          PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
+        run: |
+          ECS_CLUSTER=$(pulumi stack output --stack stage ecsClusterName 2>/dev/null || echo "unknown")
+          DB_TYPE=$(pulumi stack output --stack stage clusterEndpoint 2>/dev/null | grep -q "local" && echo "container-postgres" || echo "aurora")
+          {
+            echo "## Foundation stage rollout summary"
+            echo ""
+            echo "- ECS cluster: $ECS_CLUSTER"
+            echo "- Database: $DB_TYPE"
+          } >> "$GITHUB_STEP_SUMMARY"

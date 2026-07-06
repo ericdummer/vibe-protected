@@ -1,0 +1,122 @@
+name: Playwright E2E
+
+on:
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  e2e:
+    name: E2E Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Write .env
+        run: |
+          AUTH_SECRET=$(openssl rand -hex 32)
+          NEXTAUTH_BYPASS_SECRET=$(openssl rand -hex 32)
+          echo "CI_NEXTAUTH_BYPASS_SECRET=$NEXTAUTH_BYPASS_SECRET" >> "$GITHUB_ENV"
+          {
+            echo "AUTH_SECRET=$AUTH_SECRET"
+            echo "NEXTAUTH_TEST_BYPASS=true"
+            echo "NEXTAUTH_BYPASS_SECRET=$NEXTAUTH_BYPASS_SECRET"
+            echo "POSTGRES_USER=${{ secrets.POSTGRES_USER || 'postgres' }}"
+            echo "POSTGRES_PASSWORD=${{ secrets.POSTGRES_PASSWORD || 'postgres' }}"
+            echo "POSTGRES_DB=${{ secrets.POSTGRES_DB || 'devdb' }}"
+            echo "POSTGRES_APP_USER=${{ secrets.POSTGRES_APP_USER || 'demoapp_app' }}"
+            echo "POSTGRES_APP_PASSWORD=${{ secrets.POSTGRES_APP_PASSWORD || 'local_app_password' }}"
+            echo "POSTGRES_MIGRATE_USER=${{ secrets.POSTGRES_MIGRATE_USER || 'demoapp_migrate' }}"
+            echo "POSTGRES_MIGRATE_PASSWORD=${{ secrets.POSTGRES_MIGRATE_PASSWORD || 'local_migrate_password' }}"
+            echo "DEV_SEED_PASSWORD=${{ secrets.DEV_SEED_PASSWORD || 'DevSeedPass1!' }}"
+          } > .env
+
+      # Start only db and api in Docker. The Next.js app runs directly on the
+      # CI runner (Ubuntu/glibc) to avoid Alpine/musl native-module mismatches
+      # (lightningcss ships a musl binary that isn't in the pnpm lockfile).
+      - name: Start stack
+        run: docker compose up -d --build db api
+
+      - name: Wait for API
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8000/api/v1/info; then
+              echo "API ready"
+              break
+            fi
+            echo "Waiting for API... ($i/30)"
+            sleep 5
+          done
+          curl -sf http://localhost:8000/api/v1/info || (echo "API did not become ready in time" && exit 1)
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: pnpm install
+
+      # Run Next.js on the host runner so it uses the glibc-compatible
+      # node_modules. INTERNAL_API_URL points to the Docker-hosted API via
+      # localhost rather than the Docker service name.
+      - name: Start Next.js
+        working-directory: frontend
+        run: |
+          set -a && source ../.env && set +a
+          INTERNAL_API_URL=http://localhost:8000 \
+          API_URL=http://localhost:8000 \
+          PORT=3001 \
+          NODE_ENV=development \
+          pnpm --filter @frontend/app run dev &
+
+      - name: Install Playwright browsers
+        working-directory: frontend/apps/app
+        run: pnpm exec playwright install chromium --with-deps
+
+      - name: Wait for Next.js
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:3001/api/health; then
+              echo "Next.js ready"
+              break
+            fi
+            echo "Waiting for Next.js... ($i/30)"
+            sleep 5
+          done
+          curl -sf http://localhost:3001/api/health || (echo "Next.js did not become ready in time" && exit 1)
+
+      - name: Run migrations
+        run: docker compose run --rm api alembic upgrade head
+
+      - name: Seed E2E users
+        run: docker compose run --rm api python -m tests.seeds.seed_e2e_users
+
+      - name: Run Playwright E2E tests
+        working-directory: frontend/apps/app
+        env:
+          NEXTAUTH_TEST_BYPASS: "true"
+          NEXTAUTH_BYPASS_SECRET: ${{ env.CI_NEXTAUTH_BYPASS_SECRET }}
+          PLAYWRIGHT_BASE_URL: "http://localhost:3001"
+        run: pnpm exec playwright test --grep-invert @cognito
+
+      - name: Dump container logs on failure
+        if: failure()
+        run: |
+          echo "=== API logs ==="
+          docker compose logs api --tail 100
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: frontend/apps/app/playwright-report/
+          retention-days: 7

@@ -2,17 +2,17 @@ name: Unit Tests
 
 on:
   push:
-    branches: [ main, develop ]
+    branches: [ main ]
     paths:
-      - '**/*.py'
-      - 'requirements.txt'
-      - 'pyproject.toml'
+      - 'backend/**/*.py'
+      - 'backend/requirements.txt'
+      - 'backend/pyproject.toml'
   pull_request:
-    branches: [ main, develop ]
+    branches: [ main ]
     paths:
-      - '**/*.py'
-      - 'requirements.txt'
-      - 'pyproject.toml'
+      - 'backend/**/*.py'
+      - 'backend/requirements.txt'
+      - 'backend/pyproject.toml'
 
 jobs:
   test:
@@ -38,7 +38,7 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7
 
     - name: Set up Python
       uses: actions/setup-python@v6
@@ -47,11 +47,13 @@ jobs:
         cache: 'pip'
 
     - name: Install dependencies
+      working-directory: backend
       run: |
         python -m pip install --upgrade pip
         pip install -r requirements.txt
 
     - name: Run tests with pytest
+      working-directory: backend
       env:
         DATABASE_URL: postgresql://testuser:testpass@localhost:5432/testdb
         DEBUG: true
@@ -59,6 +61,7 @@ jobs:
         pytest tests/ -v --tb=short
 
     - name: Test coverage
+      working-directory: backend
       env:
         DATABASE_URL: postgresql://testuser:testpass@localhost:5432/testdb
         DEBUG: true
@@ -68,7 +71,7 @@ jobs:
 
     - name: Upload coverage reports
       if: ${{ env.ACT }}
-      uses: codecov/codecov-action@v6
+      uses: codecov/codecov-action@v7
       with:
         file: ./coverage.xml
         flags: unittests

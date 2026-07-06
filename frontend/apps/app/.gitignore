@@ -1,0 +1,2 @@
+# Playwright auth state — contains signed session tokens
+tests/.auth/pm.json

@@ -1,0 +1,16 @@
+config:
+  aws:region: us-west-2
+  events:projectName: startup
+  events:environment: stage
+  events:mailDomain: mail.stage.dummer.us
+  # Pre-created ACM cert for mail.stage.dummer.us — validate via Cloudflare DNS before pulumi up
+  events:mailAcmCertificateArn: arn:aws:acm:us-west-2:490004643609:certificate/530f25b0-d890-4f20-8149-94e2f87cab64
+  events:emailFromAddress: outreach@dummer.us
+  events:smtpPort: "1025"
+  events:slackChannel: "#new-accounts"
+  # Set via: pulumi config set --secret events:slackWebhookUrl "https://hooks.slack.com/..." --stack stage
+  # Pulumi encrypts this and stores it below; it then creates the Secrets Manager secret automatically.
+  events:circuitBreakerAlertEmail: ops@dummer.us
+  events:slackWebhookUrl:
+    secure: v1:qGdaRTa0QVuOJOJp:M/TNY9ozdHRiI8KPjRePA/hLhrqIcLHuiVXa1bg2vVdtkBYK/WDvMLyDFbd44YqE3ZvmZ7vXHW4WNTz3yEAi6nkQzk2tn5dBWY7Ezd5eoLMQhi/77pXwRV1KWkd0CcyQHw==
+encryptionsalt: v1:bJnaqMI4mAc=:v1:4Cpezhat+ciB7Lz9:md9d9X6oiELzSuoNwCXLaGqbHMF+rQ==

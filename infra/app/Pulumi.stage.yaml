@@ -1,0 +1,7 @@
+config:
+  aws:region: us-west-2
+  app:projectName: startup
+  app:environment: stage
+  app:domainName: app.dummer.us
+  app:apiUrl: https://api.dummer.us
+encryptionsalt: v1:WtNawzNNBbo=:v1:XrBpVSE6pdV71xHw:6rjfMsR3naqTvIoAxALmultq9EvH2A==

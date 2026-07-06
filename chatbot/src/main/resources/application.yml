@@ -1,0 +1,17 @@
+server:
+  port: 8080
+
+bedrock:
+  knowledgeBaseId: ${BEDROCK_KB_ID}
+  modelId: ${BEDROCK_MODEL_ID:anthropic.claude-3-5-sonnet-20241022-v2:0}
+  region: ${AWS_REGION:us-west-2}
+
+chat:
+  signingKeySecretArn: ${CHAT_SIGNING_KEY_SECRET_ARN}
+  mockBedrock: ${MOCK_BEDROCK:false}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

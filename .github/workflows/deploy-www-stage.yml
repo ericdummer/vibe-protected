@@ -1,0 +1,81 @@
+name: Deploy www frontend to Stage
+
+on:
+  push:
+    branches: [main_disabled]
+    paths:
+      - "frontend/apps/www/**"
+      - "infra/www/**"
+      - "infra/applications/www/**"
+      - "infra/applications/frontend-app/**"
+      - "infra/components/**"
+      - ".github/workflows/deploy-www-stage.yml"
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+
+      # BuildKit is required by @pulumi/docker-build
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+
+      - name: Install Pulumi CLI
+        uses: pulumi/actions@v7
+
+      - name: Install Pulumi dependencies
+        working-directory: infra/www
+        run: npm ci --prefix ..
+
+      - name: Assert base infrastructure exists
+        run: |
+          STATUS=$(aws ecs describe-clusters \
+            --clusters "startup-stage-cluster" \
+            --query 'clusters[0].status' --output text 2>/dev/null || echo "MISSING")
+          if [[ "$STATUS" != "ACTIVE" ]]; then
+            echo "::error::ECS cluster 'startup-stage-cluster' not found (status: $STATUS)."
+            echo "::error::Deploy the foundation stack first: cd infra/foundation && pulumi up --stack stage"
+            exit 1
+          fi
+          echo "Foundation infrastructure OK (cluster: startup-stage-cluster, status: $STATUS)"
+
+      - name: Pulumi up
+        working-directory: infra/www
+        env:
+          PULUMI_BACKEND_URL: ${{ secrets.PULUMI_BACKEND_URL }}
+          PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
+        run: |
+          pulumi stack init stage --secrets-provider=passphrase || true
+          pulumi up --yes --stack stage
+
+      - name: Publish rollout summary
+        if: always()
+        run: |
+          {
+            echo "## WWW frontend stage rollout summary"
+            echo ""
+            echo "- www: https://$(cd infra/www && pulumi stack output domainName --stack stage 2>/dev/null || echo 'your-www-domain')"
+          } >> "$GITHUB_STEP_SUMMARY"

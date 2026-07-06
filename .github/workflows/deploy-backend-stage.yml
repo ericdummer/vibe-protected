@@ -1,0 +1,161 @@
+name: Deploy backend to Stage
+
+on:
+  push:
+    branches: [main_diasabled]
+    paths:
+      - "backend/**"
+      - "infra/backend/**"
+      - "infra/applications/http-api/**"
+      - "infra/components/**"
+      - ".github/workflows/deploy-backend-stage.yml"
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+
+      # BuildKit is required by @pulumi/docker-build.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+
+      - name: Install Pulumi CLI
+        uses: pulumi/actions@v7
+
+      - name: Install dependencies
+        working-directory: infra/backend
+        run: npm ci --prefix ..
+
+      - name: Assert base infrastructure exists
+        run: |
+          STATUS=$(aws ecs describe-clusters \
+            --clusters "startup-stage-cluster" \
+            --query 'clusters[0].status' --output text 2>/dev/null || echo "MISSING")
+          if [[ "$STATUS" != "ACTIVE" ]]; then
+            echo "::error::ECS cluster 'startup-stage-cluster' not found (status: $STATUS)."
+            echo "::error::The Pulumi stack appears to be destroyed or was never provisioned."
+            echo "::error::Run 'pulumi up' manually from infra/ before triggering a deploy."
+            exit 1
+          fi
+          echo "Base infrastructure OK (cluster: startup-stage-cluster, status: $STATUS)"
+
+      # pulumi up builds the Docker image for linux/amd64, pushes it to ECR,
+      # updates the ECS task definition, and triggers a new deployment — all in one step.
+      - name: Pulumi up
+        working-directory: infra/backend
+        env:
+          PULUMI_BACKEND_URL: ${{ secrets.PULUMI_BACKEND_URL }}
+          PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
+        run: |
+          pulumi stack init stage --secrets-provider=passphrase || true
+          pulumi up --yes --stack stage
+
+      - name: Capture stack outputs
+        working-directory: infra/backend
+        env:
+          PULUMI_BACKEND_URL:       ${{ secrets.PULUMI_BACKEND_URL }}
+          PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
+        run: |
+          require_output() {
+            local key=$1
+            local val
+            val=$(pulumi stack output --stack stage "$key" 2>/dev/null) \
+              || { echo "::error::Stack output '$key' missing — stack may be partially destroyed."; exit 1; }
+            [[ -n "$val" ]] \
+              || { echo "::error::Stack output '$key' is empty."; exit 1; }
+            echo "$val"
+          }
+
+          CLUSTER=$(require_output ecsClusterName)
+          TASK_FAMILY=$(require_output migrationTaskDefinitionFamily)
+          APP_URL=$(require_output appUrl)
+          SUBNETS=$(pulumi stack output --stack stage --json privateSubnetIds 2>/dev/null | jq -r 'join(",")') \
+            || { echo "::error::Stack output 'privateSubnetIds' missing."; exit 1; }
+          SG=$(require_output ecsTasksSecurityGroupId)
+          SEED_TASK=$(pulumi stack output --stack stage seedTaskDefinitionFamily 2>/dev/null || true)
+
+          echo "ECS_CLUSTER=$CLUSTER"          >> $GITHUB_ENV
+          echo "MIGRATE_TASK=$TASK_FAMILY"     >> $GITHUB_ENV
+          echo "APP_URL=$APP_URL"              >> $GITHUB_ENV
+          echo "PRIVATE_SUBNETS=$SUBNETS"      >> $GITHUB_ENV
+          echo "TASK_SG=$SG"                   >> $GITHUB_ENV
+          echo "SEED_TASK=$SEED_TASK"          >> $GITHUB_ENV
+
+      - name: Run Alembic migration (Fargate one-shot)
+        run: |
+          TASK_ARN=$(aws ecs run-task \
+            --cluster "$ECS_CLUSTER" \
+            --task-definition "$MIGRATE_TASK" \
+            --launch-type FARGATE \
+            --network-configuration \
+              "awsvpcConfiguration={subnets=[$PRIVATE_SUBNETS],securityGroups=[$TASK_SG],assignPublicIp=DISABLED}" \
+            --query 'tasks[0].taskArn' --output text)
+          echo "MIGRATION_TASK_ARN=$TASK_ARN" >> $GITHUB_ENV
+          echo "Migration task started: $TASK_ARN"
+
+      - name: Wait for migration to complete
+        run: |
+          aws ecs wait tasks-stopped \
+            --cluster "$ECS_CLUSTER" \
+            --tasks   "$MIGRATION_TASK_ARN"
+
+      - name: Assert migration succeeded
+        run: |
+          CODE=$(aws ecs describe-tasks \
+            --cluster "$ECS_CLUSTER" --tasks "$MIGRATION_TASK_ARN" \
+            --query 'tasks[0].containers[0].exitCode' --output text)
+          echo "Migration exit code: $CODE"
+          [ "$CODE" = "0" ] || { echo "Alembic migration failed — check CloudWatch logs (prefix: migrate)"; exit 1; }
+
+      - name: Run seed task (non-prod only)
+        run: |
+          if [[ -z "$SEED_TASK" || "$SEED_TASK" == "undefined" ]]; then
+            echo "Seeding not enabled for this stack, skipping."
+            exit 0
+          fi
+          TASK_ARN=$(aws ecs run-task \
+            --cluster "$ECS_CLUSTER" \
+            --task-definition "$SEED_TASK" \
+            --launch-type FARGATE \
+            --network-configuration \
+              "awsvpcConfiguration={subnets=[$PRIVATE_SUBNETS],securityGroups=[$TASK_SG],assignPublicIp=DISABLED}" \
+            --query 'tasks[0].taskArn' --output text)
+          echo "Seed task started: $TASK_ARN"
+          aws ecs wait tasks-stopped --cluster "$ECS_CLUSTER" --tasks "$TASK_ARN"
+          CODE=$(aws ecs describe-tasks --cluster "$ECS_CLUSTER" --tasks "$TASK_ARN" \
+            --query 'tasks[0].containers[0].exitCode' --output text)
+          echo "Seed exit code: $CODE"
+          [ "$CODE" = "0" ] || { echo "Seed failed — check CloudWatch logs (prefix: seed)"; exit 1; }
+
+      - name: Publish rollout summary
+        if: always()
+        run: |
+          {
+            echo "## Backend stage rollout summary"
+            echo ""
+            echo "- API URL: $APP_URL"
+            echo "- Domain: https://api.dummer.us"
+          } >> "$GITHUB_STEP_SUMMARY"

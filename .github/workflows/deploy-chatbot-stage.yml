@@ -1,0 +1,89 @@
+name: Deploy chatbot to Stage
+
+on:
+  push:
+    branches: [main_disabled]
+    paths:
+      - "chatbot/**"
+      - "infra/chatbot/**"
+      - "infra/applications/chatbot/**"
+      - "infra/components/**"
+      - ".github/workflows/deploy-chatbot-stage.yml"
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Check security sign-off
+        run: |
+          test -f docs/security-decisions/chatbot-jwt-querystring.md || \
+            (echo "::error::Security sign-off doc missing: docs/security-decisions/chatbot-jwt-querystring.md" && exit 1)
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+
+      - name: Install Pulumi CLI
+        uses: pulumi/actions@v7
+
+      - name: Install dependencies
+        working-directory: infra/chatbot
+        run: npm ci --prefix ..
+
+      - name: Assert base infrastructure exists
+        run: |
+          STATUS=$(aws ecs describe-clusters \
+            --clusters "startup-stage-cluster" \
+            --query 'clusters[0].status' --output text 2>/dev/null || echo "MISSING")
+          if [[ "$STATUS" != "ACTIVE" ]]; then
+            echo "::error::ECS cluster 'startup-stage-cluster' not found (status: $STATUS)."
+            echo "::error::Deploy foundation stack first before running chatbot deploy."
+            exit 1
+          fi
+          echo "Base infrastructure OK (cluster: startup-stage-cluster, status: $STATUS)"
+
+      # pulumi up builds the Docker image for linux/amd64, pushes it to ECR,
+      # updates the ECS task definition, and triggers a new deployment.
+      - name: Pulumi up
+        working-directory: infra/chatbot
+        env:
+          PULUMI_BACKEND_URL: ${{ secrets.PULUMI_BACKEND_URL }}
+          PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
+        run: |
+          pulumi stack init stage --secrets-provider=passphrase || true
+          pulumi up --yes --stack stage
+
+      - name: Publish rollout summary
+        if: always()
+        run: |
+          {
+            echo "## Chatbot stage rollout summary"
+            echo ""
+            echo "- Chat URL: https://chat.dummer.us"
+            echo ""
+            echo "> **Scaling constraint:** desiredCount is locked at 1."
+            echo "> Do NOT manually scale until ElastiCache nonce store is implemented (v1.1)."
+          } >> "$GITHUB_STEP_SUMMARY"
